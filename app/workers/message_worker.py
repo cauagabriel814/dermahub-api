@@ -1,0 +1,64 @@
+"""Celery task: dispatch pending scheduled messages via WhatsApp."""
+import asyncio
+from datetime import datetime, timezone
+
+from sqlalchemy import select
+
+from app.core.database import async_session
+from app.integrations.whatsapp.uazapi import UazAPIProvider
+from app.models.message_log import MessageDirection, MessageLog
+from app.models.patient import Patient
+from app.models.scheduled_message import MessageStatus, ScheduledMessage
+from app.workers.celery_app import celery_app
+
+
+@celery_app.task(name="workers.send_due_messages", bind=True, max_retries=3)
+def send_due_messages(self):
+    asyncio.run(_send_due_messages())
+
+
+async def _send_due_messages():
+    provider = UazAPIProvider()
+    now = datetime.now(timezone.utc)
+
+    async with async_session() as session:
+        result = await session.execute(
+            select(ScheduledMessage).where(
+                ScheduledMessage.status == MessageStatus.pending,
+                ScheduledMessage.scheduled_for <= now,
+            )
+        )
+        messages = list(result.scalars().all())
+
+        for msg in messages:
+            # Fetch patient phone
+            patient_result = await session.execute(
+                select(Patient).where(Patient.id == msg.patient_id)
+            )
+            patient = patient_result.scalar_one_or_none()
+            if not patient:
+                msg.status = MessageStatus.failed
+                msg.failure_reason = "Patient not found"
+                continue
+
+            outcome = await provider.send_message(patient.phone, msg.content)
+
+            if outcome.success:
+                msg.status = MessageStatus.sent
+                msg.sent_at = datetime.now(timezone.utc)
+                log = MessageLog(
+                    clinic_id=msg.clinic_id,
+                    patient_id=msg.patient_id,
+                    scheduled_message_id=msg.id,
+                    direction=MessageDirection.outbound,
+                    content=msg.content,
+                    provider_message_id=outcome.provider_message_id,
+                    sent_at=msg.sent_at,
+                    delivery_status="sent",
+                )
+                session.add(log)
+            else:
+                msg.status = MessageStatus.failed
+                msg.failure_reason = outcome.error
+
+        await session.commit()
