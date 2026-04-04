@@ -9,9 +9,11 @@ from app.modules.messaging.router import router as messaging_router
 from app.modules.patients.router import router as patients_router
 from app.modules.procedure_records.router import router as procedure_records_router
 from app.modules.procedure_types.router import router as procedure_types_router
+from app.modules.leads.router import router as leads_router
 from app.modules.scheduled_messages.router import router as scheduled_messages_router
+from app.modules.users.router import router as users_router
 
-app = FastAPI(title="DermaHub API", version="0.3.0")
+app = FastAPI(title="DermaHub API", version="0.4.0")
 
 setup_cors(app)
 
@@ -24,6 +26,8 @@ app.include_router(automations_router)
 app.include_router(scheduled_messages_router)
 app.include_router(messaging_router)
 app.include_router(dashboard_router)
+app.include_router(leads_router)
+app.include_router(users_router)
 
 
 @app.get("/health")

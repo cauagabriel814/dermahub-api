@@ -16,6 +16,21 @@ from app.modules.auth.dependencies import get_current_user
 router = APIRouter(tags=["messaging"])
 
 
+# ---- Response classification ----
+
+POSITIVE_RESPONSES = {"sim", "yes", "quero", "confirmar", "agendar"}
+NEGATIVE_RESPONSES = {"nao", "não", "no", "depois", "cancelar"}
+
+
+def _classify_response(content: str, button_id: str = "") -> str | None:
+    text = (button_id or content).strip().lower()
+    if any(p in text for p in POSITIVE_RESPONSES):
+        return "positive"
+    if any(n in text for n in NEGATIVE_RESPONSES):
+        return "negative"
+    return None
+
+
 # ---- Webhook (public, no auth — UazAPI calls this) ----
 
 @router.post("/webhooks/whatsapp", status_code=200)
@@ -87,6 +102,27 @@ async def whatsapp_webhook(
                     delivery_status="received",
                 )
                 session.add(log)
+
+                # Classify and link to ScheduledMessage
+                classification = _classify_response(content, selected_id)
+                if classification:
+                    sm_result = await session.execute(
+                        select(ScheduledMessage)
+                        .where(
+                            ScheduledMessage.patient_id == patient.id,
+                            ScheduledMessage.status.in_([MessageStatus.sent, MessageStatus.delivered]),
+                            ScheduledMessage.response.is_(None),
+                        )
+                        .order_by(ScheduledMessage.sent_at.desc())
+                        .limit(1)
+                    )
+                    sm = sm_result.scalar_one_or_none()
+                    if sm:
+                        sm.response = classification
+                        sm.responded_at = datetime.now(timezone.utc)
+                        if classification == "positive":
+                            sm.lead_status = "waiting"
+
                 await session.commit()
 
     return {"ok": True}

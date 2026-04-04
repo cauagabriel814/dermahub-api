@@ -115,6 +115,20 @@ async def create_procedure_record(
         )
         session.add(scheduled_msg)
 
+    # Detect return: if patient had a positive lead for this procedure type, mark as returned
+    lead_result = await session.execute(
+        select(ScheduledMessage).where(
+            ScheduledMessage.patient_id == data.patient_id,
+            ScheduledMessage.response == "positive",
+            ScheduledMessage.lead_status.in_(["waiting", "contacted", "scheduled"]),
+        )
+        .join(ProcedureRecord, ScheduledMessage.procedure_record_id == ProcedureRecord.id)
+        .where(ProcedureRecord.procedure_type_id == data.procedure_type_id)
+    )
+    open_leads = list(lead_result.scalars().all())
+    for lead in open_leads:
+        lead.lead_status = "returned"
+
     await session.commit()
     await session.refresh(record)
     return record
