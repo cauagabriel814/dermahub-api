@@ -7,6 +7,8 @@ from sqlalchemy import select
 from app.core.database import async_session
 from app.integrations.whatsapp.uazapi import UazAPIProvider
 from app.models.message_log import MessageDirection, MessageLog
+from app.models.automation_rule import AutomationRule
+from app.models.message_template import MessageTemplate
 from app.models.patient import Patient
 from app.models.scheduled_message import MessageStatus, ScheduledMessage
 from app.workers.celery_app import celery_app
@@ -41,7 +43,24 @@ async def _send_due_messages():
                 msg.failure_reason = "Patient not found"
                 continue
 
-            outcome = await provider.send_message(patient.phone, msg.content)
+            # Get message type and components from template via automation rule
+            message_type = "text"
+            components = None
+            if msg.automation_rule_id:
+                rule_result = await session.execute(
+                    select(AutomationRule).where(AutomationRule.id == msg.automation_rule_id)
+                )
+                rule = rule_result.scalar_one_or_none()
+                if rule and rule.message_template_id:
+                    tpl_result = await session.execute(
+                        select(MessageTemplate).where(MessageTemplate.id == rule.message_template_id)
+                    )
+                    tpl = tpl_result.scalar_one_or_none()
+                    if tpl:
+                        message_type = tpl.message_type or "text"
+                        components = tpl.components
+
+            outcome = await provider.send_message(patient.phone, msg.content, message_type, components)
 
             if outcome.success:
                 msg.status = MessageStatus.sent

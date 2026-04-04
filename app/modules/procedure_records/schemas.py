@@ -11,6 +11,12 @@ class ProcedureRecordCreate(BaseModel):
     notes: str | None = None
 
 
+class ProcedureRecordUpdate(BaseModel):
+    procedure_type_id: uuid.UUID | None = None
+    procedure_date: date | None = None
+    notes: str | None = None
+
+
 class ProcedureRecordResponse(BaseModel):
     id: uuid.UUID
     clinic_id: uuid.UUID

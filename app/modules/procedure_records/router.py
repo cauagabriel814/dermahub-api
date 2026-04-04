@@ -8,7 +8,7 @@ from app.models.user import User
 from app.modules.auth.dependencies import get_current_user
 
 from . import service
-from .schemas import ProcedureRecordCreate, ProcedureRecordResponse
+from .schemas import ProcedureRecordCreate, ProcedureRecordResponse, ProcedureRecordUpdate
 
 router = APIRouter(prefix="/procedure-records", tags=["procedure-records"])
 
@@ -47,3 +47,16 @@ async def get_procedure_record(
     if not record:
         raise HTTPException(status_code=404, detail="Record not found")
     return record
+
+
+@router.patch("/{record_id}", response_model=ProcedureRecordResponse)
+async def update_procedure_record(
+    record_id: uuid.UUID,
+    body: ProcedureRecordUpdate,
+    session: AsyncSession = Depends(get_async_session),
+    current_user: User = Depends(get_current_user),
+):
+    record = await service.get_procedure_record(session, current_user.clinic_id, record_id)
+    if not record:
+        raise HTTPException(status_code=404, detail="Record not found")
+    return await service.update_procedure_record(session, record, body)

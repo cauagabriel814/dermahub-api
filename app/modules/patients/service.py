@@ -1,5 +1,6 @@
 import uuid
 
+from fastapi import HTTPException
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -39,6 +40,14 @@ async def get_patient(
 async def create_patient(
     session: AsyncSession, clinic_id: uuid.UUID, data: PatientCreate
 ) -> Patient:
+    # Check duplicate phone
+    if data.phone:
+        existing = await session.execute(
+            select(Patient).where(Patient.clinic_id == clinic_id, Patient.phone == data.phone)
+        )
+        if existing.scalar_one_or_none():
+            raise HTTPException(status_code=409, detail="Ja existe um paciente com este telefone")
+
     patient = Patient(clinic_id=clinic_id, **data.model_dump())
     session.add(patient)
     await session.commit()

@@ -11,7 +11,7 @@ from app.models.procedure_record import ProcedureRecord
 from app.models.procedure_type import ProcedureType
 from app.models.scheduled_message import MessageStatus, ScheduledMessage
 
-from .schemas import ProcedureRecordCreate
+from .schemas import ProcedureRecordCreate, ProcedureRecordUpdate
 
 
 def _render_template(content: str, patient_name: str, procedure_name: str, proc_date: date) -> str:
@@ -129,3 +129,13 @@ async def get_procedure_record(
         )
     )
     return result.scalar_one_or_none()
+
+
+async def update_procedure_record(
+    session: AsyncSession, record: ProcedureRecord, data: ProcedureRecordUpdate
+) -> ProcedureRecord:
+    for k, v in data.model_dump(exclude_none=True).items():
+        setattr(record, k, v)
+    await session.commit()
+    await session.refresh(record)
+    return record
