@@ -45,6 +45,10 @@ async def update_scheduled_message(
 ) -> ScheduledMessage:
     for k, v in data.model_dump(exclude_none=True).items():
         setattr(msg, k, v)
+    # Clear failure_reason when resetting to pending
+    if data.status == MessageStatus.pending:
+        msg.failure_reason = None
+        msg.sent_at = None
     await session.commit()
     await session.refresh(msg)
     return msg

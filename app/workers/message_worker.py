@@ -65,6 +65,7 @@ async def _send_due_messages():
             if outcome.success:
                 msg.status = MessageStatus.sent
                 msg.sent_at = datetime.now(timezone.utc)
+                msg.failure_reason = None
                 log = MessageLog(
                     clinic_id=msg.clinic_id,
                     patient_id=msg.patient_id,
