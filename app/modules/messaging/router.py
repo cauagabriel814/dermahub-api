@@ -100,9 +100,10 @@ async def whatsapp_webhook(
         logger.info(f"Inbound: phone={phone} content={content} btn_id={btn_id} vote={vote}")
 
         if phone and content:
-            # Find patient by phone (last 11 digits)
+            # Find patient by phone — try last 9 digits (number without country+area code)
+            phone_suffix = phone[-9:]
             result = await session.execute(
-                select(Patient).where(Patient.phone.contains(phone[-11:]))
+                select(Patient).where(Patient.phone.contains(phone_suffix))
             )
             patient = result.scalar_one_or_none()
 
