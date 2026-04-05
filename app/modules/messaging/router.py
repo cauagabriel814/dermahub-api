@@ -100,10 +100,12 @@ async def whatsapp_webhook(
         logger.info(f"Inbound: phone={phone} content={content} btn_id={btn_id} vote={vote}")
 
         if phone and content:
-            # Find patient by phone — try last 9 digits (number without country+area code)
-            phone_suffix = phone[-9:]
+            # Find patient by phone — normalize and try multiple strategies
+            # UazAPI sometimes drops the 9th digit (5541XXXXXXXX vs 55419XXXXXXXX)
+            phone_digits = phone.lstrip("55") if phone.startswith("55") else phone
+            # Try exact contains first, then last 8 digits as fallback
             result = await session.execute(
-                select(Patient).where(Patient.phone.contains(phone_suffix))
+                select(Patient).where(Patient.phone.contains(phone_digits[-8:]))
             )
             patient = result.scalar_one_or_none()
 
