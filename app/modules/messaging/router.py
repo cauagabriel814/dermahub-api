@@ -1,4 +1,5 @@
 """Messaging module: WhatsApp webhook + message log listing."""
+import logging
 import uuid
 from datetime import datetime, timezone
 
@@ -14,6 +15,7 @@ from app.models.user import User
 from app.modules.auth.dependencies import get_current_user
 
 router = APIRouter(tags=["messaging"])
+logger = logging.getLogger("dermahub.webhook")
 
 
 # ---- Response classification ----
@@ -38,22 +40,21 @@ async def whatsapp_webhook(
     request: Request,
     session: AsyncSession = Depends(get_async_session),
 ):
-    import logging
-    logger = logging.getLogger("dermahub.webhook")
-
     payload = await request.json()
-    logger.warning(f"WEBHOOK PAYLOAD: {payload}")
 
-    # Extract common fields
-    msg_id = _extract_msg_id(payload)
-    event_type = payload.get("event", "")
-    from_me = payload.get("fromMe", False)
-    logger.warning(f"WEBHOOK PARSED: event={event_type} fromMe={from_me} msg_id={msg_id}")
+    # UazAPI wraps message data inside payload["message"]
+    message = payload.get("message", {})
+    event_type = payload.get("EventType", "") or payload.get("event", "")
+    from_me = message.get("fromMe", payload.get("fromMe", False))
+    msg_id = message.get("messageid", "") or message.get("id", "") or _extract_msg_id(payload)
+    chat_id = message.get("chatid", payload.get("chatid", ""))
 
-    # ── Delivery status updates (outbound) ──────────────────
-    if event_type in ("DELIVERY_ACK", "READ", "PLAYED") and msg_id:
+    logger.info(f"Webhook: event={event_type} fromMe={from_me} msg_id={msg_id} chatid={chat_id}")
+
+    # ── Delivery status updates ─────────────────────────────
+    if event_type in ("DELIVERY_ACK", "READ", "PLAYED", "message-status") and msg_id:
         result = await session.execute(
-            select(MessageLog).where(MessageLog.provider_message_id == msg_id)
+            select(MessageLog).where(MessageLog.provider_message_id.contains(msg_id))
         )
         log = result.scalar_one_or_none()
         if log:
@@ -64,38 +65,51 @@ async def whatsapp_webhook(
             }
             log.delivery_status = status_map.get(event_type, event_type.lower())
 
-            # Mirror to ScheduledMessage
-            if log.scheduled_message_id:
+            if log.scheduled_message_id and log.delivery_status == "delivered":
                 sm_result = await session.execute(
                     select(ScheduledMessage).where(ScheduledMessage.id == log.scheduled_message_id)
                 )
                 sm = sm_result.scalar_one_or_none()
-                if sm and log.delivery_status == "delivered":
+                if sm:
                     sm.status = MessageStatus.delivered
 
             await session.commit()
 
     # ── Inbound messages (patient replies, button clicks) ───
-    elif not from_me and not event_type:
-        chat_id = payload.get("chatid", "")
-        content = _extract_content(payload)
+    elif event_type == "messages" and not from_me:
         phone = chat_id.replace("@s.whatsapp.net", "").replace("@g.us", "")
 
+        # Extract content from UazAPI message format
+        msg_content = message.get("content", {})
+        vote = message.get("vote", "")
+        text = message.get("text", "")
+        button_id = message.get("buttonOrListid", "")
+
+        # For button replies: selectedID / selectedDisplayText
+        selected_id = ""
+        selected_text = ""
+        if isinstance(msg_content, dict):
+            selected_id = msg_content.get("selectedID", "") or msg_content.get("selectedButtonId", "")
+            selected_text = msg_content.get("selectedDisplayText", "") or msg_content.get("selectedButtonText", "")
+
+        # Best content: vote > selectedText > selectedID > buttonId > text
+        content = vote or selected_text or selected_id or button_id or text
+        # Best button id for classification
+        btn_id = selected_id or button_id or vote
+
+        logger.info(f"Inbound: phone={phone} content={content} btn_id={btn_id} vote={vote}")
+
         if phone and content:
-            # Find patient by phone
+            # Find patient by phone (last 11 digits)
             result = await session.execute(
                 select(Patient).where(Patient.phone.contains(phone[-11:]))
             )
             patient = result.scalar_one_or_none()
 
             if patient:
-                # Check if it's a button reply
-                selected_id = payload.get("content", {}).get("selectedButtonId", "")
-                button_text = payload.get("content", {}).get("selectedButtonText", "")
-
                 log_content = content
-                if selected_id:
-                    log_content = f"[Botao: {button_text or selected_id}] {content}"
+                if btn_id:
+                    log_content = f"[Botao: {selected_text or btn_id}] {content}"
 
                 log = MessageLog(
                     clinic_id=patient.clinic_id,
@@ -109,7 +123,9 @@ async def whatsapp_webhook(
                 session.add(log)
 
                 # Classify and link to ScheduledMessage
-                classification = _classify_response(content, selected_id)
+                classification = _classify_response(content, btn_id)
+                logger.info(f"Classification: {classification} for patient {patient.full_name}")
+
                 if classification:
                     sm_result = await session.execute(
                         select(ScheduledMessage)
@@ -127,43 +143,20 @@ async def whatsapp_webhook(
                         sm.responded_at = datetime.now(timezone.utc)
                         if classification == "positive":
                             sm.lead_status = "waiting"
+                        logger.info(f"ScheduledMessage {sm.id} -> response={classification} lead={sm.lead_status}")
 
                 await session.commit()
+            else:
+                logger.warning(f"Patient not found for phone: {phone}")
 
     return {"ok": True}
 
 
 def _extract_msg_id(payload: dict) -> str:
-    """Extract message ID from various UazAPI webhook formats."""
     key = payload.get("key", {})
     if isinstance(key, dict):
         return key.get("id", "") or ""
     return payload.get("id", "") or ""
-
-
-def _extract_content(payload: dict) -> str:
-    """Extract text content from inbound message."""
-    content = payload.get("content", {})
-    if isinstance(content, str):
-        return content
-    if isinstance(content, dict):
-        # Regular text
-        text = content.get("text", "")
-        if text:
-            return text
-        # Button reply
-        selected = content.get("selectedButtonText", "") or content.get("selectedButtonId", "")
-        if selected:
-            return selected
-        # List reply
-        title = content.get("singleSelectReply", {}).get("selectedRowId", "")
-        if title:
-            return title
-        # Extended text
-        ext = content.get("extendedTextMessage", {})
-        if ext:
-            return ext.get("text", "")
-    return ""
 
 
 # ---- Message log listing (authenticated) ----
