@@ -38,12 +38,17 @@ async def whatsapp_webhook(
     request: Request,
     session: AsyncSession = Depends(get_async_session),
 ):
+    import logging
+    logger = logging.getLogger("dermahub.webhook")
+
     payload = await request.json()
+    logger.warning(f"WEBHOOK PAYLOAD: {payload}")
 
     # Extract common fields
     msg_id = _extract_msg_id(payload)
     event_type = payload.get("event", "")
     from_me = payload.get("fromMe", False)
+    logger.warning(f"WEBHOOK PARSED: event={event_type} fromMe={from_me} msg_id={msg_id}")
 
     # ── Delivery status updates (outbound) ──────────────────
     if event_type in ("DELIVERY_ACK", "READ", "PLAYED") and msg_id:
