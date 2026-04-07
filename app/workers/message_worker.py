@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
 from app.integrations.whatsapp.uazapi import UazAPIProvider
@@ -22,7 +23,7 @@ def send_due_messages(self):
 
 async def _send_due_messages():
     # Create a fresh engine + session per invocation to avoid event loop conflicts
-    engine = create_async_engine(settings.DATABASE_URL, echo=False)
+    engine = create_async_engine(settings.DATABASE_URL, echo=False, poolclass=NullPool)
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
 
     provider = UazAPIProvider()
