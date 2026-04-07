@@ -1,9 +1,11 @@
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_async_session
+from app.models.automation_rule import AutomationRule
 from app.models.user import User
 from app.modules.auth.dependencies import get_current_user
 
@@ -57,3 +59,22 @@ async def update_rule(
     if not rule:
         raise HTTPException(status_code=404, detail="Automation rule not found")
     return await service.update_rule(session, rule, body)
+
+
+@router.delete("/{rule_id}", status_code=204)
+async def delete_automation_rule(
+    rule_id: uuid.UUID,
+    session: AsyncSession = Depends(get_async_session),
+    current_user: User = Depends(get_current_user),
+):
+    result = await session.execute(
+        select(AutomationRule).where(
+            AutomationRule.clinic_id == current_user.clinic_id,
+            AutomationRule.id == rule_id,
+        )
+    )
+    rule = result.scalar_one_or_none()
+    if not rule:
+        raise HTTPException(status_code=404, detail="Automation rule not found")
+    await session.delete(rule)
+    await session.commit()

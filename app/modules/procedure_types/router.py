@@ -1,6 +1,7 @@
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_async_session
@@ -54,3 +55,23 @@ async def update_procedure_type(
     if not pt:
         raise HTTPException(status_code=404, detail="Procedure type not found")
     return await service.update_procedure_type(session, pt, body)
+
+
+@router.delete("/{procedure_type_id}", status_code=204)
+async def delete_procedure_type(
+    procedure_type_id: uuid.UUID,
+    session: AsyncSession = Depends(get_async_session),
+    current_user: User = Depends(get_current_user),
+):
+    from app.models.procedure_type import ProcedureType
+    result = await session.execute(
+        select(ProcedureType).where(
+            ProcedureType.clinic_id == current_user.clinic_id,
+            ProcedureType.id == procedure_type_id,
+        )
+    )
+    pt = result.scalar_one_or_none()
+    if not pt:
+        raise HTTPException(status_code=404, detail="Procedure type not found")
+    await session.delete(pt)
+    await session.commit()
