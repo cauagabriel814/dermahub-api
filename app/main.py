@@ -11,6 +11,7 @@ from app.modules.procedure_records.router import router as procedure_records_rou
 from app.modules.procedure_types.router import router as procedure_types_router
 from app.modules.leads.router import router as leads_router
 from app.modules.scheduled_messages.router import router as scheduled_messages_router
+from app.modules.uploads.router import router as uploads_router
 from app.modules.users.router import router as users_router
 
 app = FastAPI(title="DermaHub API", version="0.4.0")
@@ -27,6 +28,7 @@ app.include_router(scheduled_messages_router)
 app.include_router(messaging_router)
 app.include_router(dashboard_router)
 app.include_router(leads_router)
+app.include_router(uploads_router)
 app.include_router(users_router)
 
 

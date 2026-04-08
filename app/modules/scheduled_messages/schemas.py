@@ -17,6 +17,9 @@ class ScheduledMessageResponse(BaseModel):
     status: MessageStatus
     sent_at: datetime | None
     failure_reason: str | None
+    patient_name: str | None = None
+    patient_phone: str | None = None
+    procedure_name: str | None = None
 
     model_config = {"from_attributes": True}
 

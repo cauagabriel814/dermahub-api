@@ -27,6 +27,10 @@ class UserUpdate(BaseModel):
     role: UserRole | None = None
 
 
+class PasswordReset(BaseModel):
+    new_password: str
+
+
 @router.get("")
 async def list_users(
     session: AsyncSession = Depends(get_async_session),
@@ -112,3 +116,22 @@ async def update_user(
         "role": user.role.value,
         "created_at": user.created_at.isoformat(),
     }
+
+
+@router.patch("/{user_id}/reset-password")
+async def reset_user_password(
+    user_id: uuid.UUID,
+    body: PasswordReset,
+    session: AsyncSession = Depends(get_async_session),
+    current_user: User = Depends(get_admin_user),
+):
+    result = await session.execute(
+        select(User).where(User.clinic_id == current_user.clinic_id, User.id == user_id)
+    )
+    user = result.scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    user.password_hash = hash_password(body.new_password)
+    await session.commit()
+    return {"ok": True}

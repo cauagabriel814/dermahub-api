@@ -13,6 +13,13 @@ class Settings(BaseSettings):
     UAZAPI_TOKEN: str = ""
     UAZAPI_INSTANCE: str = ""
 
+    # MinIO / S3
+    MINIO_ENDPOINT: str = ""
+    MINIO_ACCESS_KEY: str = ""
+    MINIO_SECRET_KEY: str = ""
+    MINIO_BUCKET: str = "dermahub"
+    MINIO_PUBLIC_URL: str = ""
+
     CORS_ORIGINS: str = "http://localhost:3000"
 
     SEED_ADMIN_EMAIL: str = "admin@dermahub.com"

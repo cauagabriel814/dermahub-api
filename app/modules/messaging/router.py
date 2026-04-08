@@ -173,7 +173,21 @@ async def list_message_logs(
     session: AsyncSession = Depends(get_async_session),
     current_user: User = Depends(get_current_user),
 ):
-    q = select(MessageLog).where(MessageLog.clinic_id == current_user.clinic_id)
+    from app.models.procedure_record import ProcedureRecord
+    from app.models.procedure_type import ProcedureType
+
+    q = (
+        select(
+            MessageLog,
+            Patient.full_name.label("patient_name"),
+            ProcedureType.name.label("procedure_name"),
+        )
+        .join(Patient, MessageLog.patient_id == Patient.id)
+        .outerjoin(ScheduledMessage, MessageLog.scheduled_message_id == ScheduledMessage.id)
+        .outerjoin(ProcedureRecord, ScheduledMessage.procedure_record_id == ProcedureRecord.id)
+        .outerjoin(ProcedureType, ProcedureRecord.procedure_type_id == ProcedureType.id)
+        .where(MessageLog.clinic_id == current_user.clinic_id)
+    )
     if patient_id:
         q = q.where(MessageLog.patient_id == patient_id)
     if direction:
@@ -181,18 +195,20 @@ async def list_message_logs(
     result = await session.execute(
         q.order_by(MessageLog.sent_at.desc()).offset(skip).limit(limit)
     )
-    logs = list(result.scalars().all())
+    rows = result.all()
     return [
         {
-            "id": str(log.id),
-            "clinic_id": str(log.clinic_id),
-            "patient_id": str(log.patient_id),
-            "scheduled_message_id": str(log.scheduled_message_id) if log.scheduled_message_id else None,
-            "direction": log.direction.value if hasattr(log.direction, 'value') else log.direction,
-            "content": log.content,
-            "provider_message_id": log.provider_message_id,
-            "sent_at": log.sent_at.isoformat() if log.sent_at else None,
-            "delivery_status": log.delivery_status,
+            "id": str(row[0].id),
+            "clinic_id": str(row[0].clinic_id),
+            "patient_id": str(row[0].patient_id),
+            "patient_name": row.patient_name,
+            "procedure_name": row.procedure_name,
+            "scheduled_message_id": str(row[0].scheduled_message_id) if row[0].scheduled_message_id else None,
+            "direction": row[0].direction.value if hasattr(row[0].direction, 'value') else row[0].direction,
+            "content": row[0].content,
+            "provider_message_id": row[0].provider_message_id,
+            "sent_at": row[0].sent_at.isoformat() if row[0].sent_at else None,
+            "delivery_status": row[0].delivery_status,
         }
-        for log in logs
+        for row in rows
     ]

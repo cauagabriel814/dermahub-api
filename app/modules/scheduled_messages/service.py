@@ -4,6 +4,9 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.patient import Patient
+from app.models.procedure_record import ProcedureRecord
+from app.models.procedure_type import ProcedureType
 from app.models.scheduled_message import MessageStatus, ScheduledMessage
 
 from .schemas import ScheduledMessageUpdate
@@ -16,16 +19,36 @@ async def list_scheduled_messages(
     status: MessageStatus | None = None,
     skip: int = 0,
     limit: int = 50,
-) -> list[ScheduledMessage]:
-    q = select(ScheduledMessage).where(ScheduledMessage.clinic_id == clinic_id)
+) -> list[dict]:
+    q = (
+        select(
+            ScheduledMessage,
+            Patient.full_name.label("patient_name"),
+            Patient.phone.label("patient_phone"),
+            ProcedureType.name.label("procedure_name"),
+        )
+        .join(Patient, ScheduledMessage.patient_id == Patient.id)
+        .outerjoin(ProcedureRecord, ScheduledMessage.procedure_record_id == ProcedureRecord.id)
+        .outerjoin(ProcedureType, ProcedureRecord.procedure_type_id == ProcedureType.id)
+        .where(ScheduledMessage.clinic_id == clinic_id)
+    )
     if patient_id:
         q = q.where(ScheduledMessage.patient_id == patient_id)
     if status:
         q = q.where(ScheduledMessage.status == status)
     result = await session.execute(
-        q.order_by(ScheduledMessage.scheduled_for).offset(skip).limit(limit)
+        q.order_by(ScheduledMessage.scheduled_for.desc()).offset(skip).limit(limit)
     )
-    return list(result.scalars().all())
+    rows = result.all()
+    return [
+        {
+            **{c.key: getattr(row[0], c.key) for c in ScheduledMessage.__table__.columns},
+            "patient_name": row.patient_name,
+            "patient_phone": row.patient_phone,
+            "procedure_name": row.procedure_name,
+        }
+        for row in rows
+    ]
 
 
 async def get_scheduled_message(
