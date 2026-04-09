@@ -76,5 +76,25 @@ async def delete_automation_rule(
     rule = result.scalar_one_or_none()
     if not rule:
         raise HTTPException(status_code=404, detail="Automation rule not found")
+    # Unlink message logs and delete scheduled messages to avoid FK constraints
+    from sqlalchemy import delete as sql_delete, update as sql_update
+    from app.models.scheduled_message import ScheduledMessage
+    from app.models.message_log import MessageLog
+
+    sm_ids_result = await session.execute(
+        select(ScheduledMessage.id).where(ScheduledMessage.automation_rule_id == rule_id)
+    )
+    sm_ids = [row[0] for row in sm_ids_result.all()]
+
+    if sm_ids:
+        await session.execute(
+            sql_update(MessageLog)
+            .where(MessageLog.scheduled_message_id.in_(sm_ids))
+            .values(scheduled_message_id=None)
+        )
+        await session.execute(
+            sql_delete(ScheduledMessage).where(ScheduledMessage.automation_rule_id == rule_id)
+        )
+
     await session.delete(rule)
     await session.commit()

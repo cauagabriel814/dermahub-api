@@ -48,3 +48,8 @@ async def update_template(
     await session.commit()
     await session.refresh(template)
     return template
+
+
+async def delete_template(session: AsyncSession, template: MessageTemplate) -> None:
+    await session.delete(template)
+    await session.commit()

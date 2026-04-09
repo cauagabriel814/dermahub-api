@@ -54,3 +54,15 @@ async def update_template(
     if not template:
         raise HTTPException(status_code=404, detail="Message template not found")
     return await service.update_template(session, template, body)
+
+
+@router.delete("/{template_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_template(
+    template_id: uuid.UUID,
+    session: AsyncSession = Depends(get_async_session),
+    current_user: User = Depends(get_current_user),
+):
+    template = await service.get_template(session, current_user.clinic_id, template_id)
+    if not template:
+        raise HTTPException(status_code=404, detail="Message template not found")
+    await service.delete_template(session, template)
