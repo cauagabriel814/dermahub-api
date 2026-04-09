@@ -32,6 +32,20 @@ def _ensure_bucket(client: Minio) -> None:
     bucket = settings.MINIO_BUCKET
     if not client.bucket_exists(bucket):
         client.make_bucket(bucket)
+    # Set public read policy so WhatsApp can fetch images
+    import json
+    policy = {
+        "Version": "2012-10-17",
+        "Statement": [
+            {
+                "Effect": "Allow",
+                "Principal": {"AWS": ["*"]},
+                "Action": ["s3:GetObject"],
+                "Resource": [f"arn:aws:s3:::{bucket}/*"],
+            }
+        ],
+    }
+    client.set_bucket_policy(bucket, json.dumps(policy))
 
 
 @router.post("")
