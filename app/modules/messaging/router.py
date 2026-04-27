@@ -222,9 +222,9 @@ async def _notify_recipients_on_recall(
         try:
             content = (
                 r.message_template
-                .replace("{patient_name}", patient.full_name or "")
-                .replace("{patient_phone}", patient.phone or "")
-                .replace("{procedure_name}", procedure_name)
+                .replace("{nome}", patient.full_name or "")
+                .replace("{telefone}", patient.phone or "")
+                .replace("{procedimento}", procedure_name)
             )
             await provider.send_message(r.phone, content, message_type="text")
             logger.info(f"Notified recipient {r.name} ({r.phone}) about lead {patient.full_name}")

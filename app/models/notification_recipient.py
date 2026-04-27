@@ -9,9 +9,9 @@ from app.db.base import Base
 
 DEFAULT_TEMPLATE = (
     "🔔 *Lead de Recall*\n"
-    "{patient_name} respondeu SIM!\n\n"
-    "Procedimento: {procedure_name}\n"
-    "Telefone: {patient_phone}\n\n"
+    "{nome} respondeu SIM!\n\n"
+    "Procedimento: {procedimento}\n"
+    "Telefone: {telefone}\n\n"
     "Procurar agendar pelo WhatsApp."
 )
 
