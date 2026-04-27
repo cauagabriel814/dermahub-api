@@ -23,13 +23,26 @@ class LeadUpdate(BaseModel):
 
 
 def _compute_lead_status(sm: ScheduledMessage) -> str:
-    """Derive funnel column from scheduled message state."""
+    """Derive funnel column from scheduled message state.
+
+    Funnel order: waiting -> sent -> responded -> scheduled -> returned
+    Side branch: not_interested (negative response)
+    """
+    # Terminal states first (manual or auto)
     if sm.lead_status == "returned":
         return "returned"
     if sm.lead_status == "scheduled":
         return "scheduled"
+    if sm.lead_status == "not_interested":
+        return "not_interested"
+    # Auto-classified by webhook based on patient response
+    if sm.response == "positive":
+        return "responded"
+    if sm.response == "negative":
+        return "not_interested"
+    # No response yet
     if sm.status in (MessageStatus.sent, MessageStatus.delivered):
-        return "contacted"
+        return "sent"
     # pending or failed
     return "waiting"
 
@@ -118,7 +131,7 @@ async def list_leads(
         })
 
     # Summary counts
-    summary = {"waiting": 0, "contacted": 0, "scheduled": 0, "returned": 0}
+    summary = {"waiting": 0, "sent": 0, "responded": 0, "scheduled": 0, "returned": 0, "not_interested": 0}
     for item in items:
         s = item["lead_status"]
         if s in summary:

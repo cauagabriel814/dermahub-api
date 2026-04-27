@@ -144,11 +144,18 @@ async def whatsapp_webhook(
                     if sm:
                         sm.response = classification
                         sm.responded_at = datetime.now(timezone.utc)
-                        if classification == "positive":
-                            sm.lead_status = "waiting"
-                        logger.info(f"ScheduledMessage {sm.id} -> response={classification} lead={sm.lead_status}")
+                        # lead_status is derived from response by _compute_lead_status
+                        # (positive -> "responded", negative -> "not_interested")
+                        logger.info(f"ScheduledMessage {sm.id} -> response={classification}")
 
                 await session.commit()
+
+                # Notify clinic recipients on positive recall response
+                if classification == "positive" and sm:
+                    try:
+                        await _notify_recipients_on_recall(session, sm, patient)
+                    except Exception as e:
+                        logger.error(f"Failed to notify recipients: {e}")
             else:
                 logger.warning(f"Patient not found for phone: {phone}")
 
@@ -160,6 +167,69 @@ def _extract_msg_id(payload: dict) -> str:
     if isinstance(key, dict):
         return key.get("id", "") or ""
     return payload.get("id", "") or ""
+
+
+async def _notify_recipients_on_recall(
+    session: AsyncSession, sm: ScheduledMessage, patient: Patient
+) -> None:
+    """Send WhatsApp notification to clinic recipients when a patient
+    responds positively to a *recall* automation (not post_procedure).
+    """
+    from app.integrations.whatsapp.uazapi import UazAPIProvider
+    from app.models.automation_rule import AutomationRule, EventType
+    from app.models.notification_recipient import NotificationRecipient
+    from app.models.procedure_record import ProcedureRecord
+    from app.models.procedure_type import ProcedureType
+
+    # Confirm this scheduled_message is from a recall automation
+    if not sm.automation_rule_id:
+        return
+    rule_result = await session.execute(
+        select(AutomationRule).where(AutomationRule.id == sm.automation_rule_id)
+    )
+    rule = rule_result.scalar_one_or_none()
+    if not rule or rule.event_type != EventType.recall:
+        return
+
+    # Get procedure name for the message
+    procedure_name = ""
+    pr_result = await session.execute(
+        select(ProcedureRecord).where(ProcedureRecord.id == sm.procedure_record_id)
+    )
+    pr = pr_result.scalar_one_or_none()
+    if pr:
+        pt_result = await session.execute(
+            select(ProcedureType).where(ProcedureType.id == pr.procedure_type_id)
+        )
+        pt = pt_result.scalar_one_or_none()
+        if pt:
+            procedure_name = pt.name
+
+    # List active recipients for this clinic
+    recipients_result = await session.execute(
+        select(NotificationRecipient).where(
+            NotificationRecipient.clinic_id == sm.clinic_id,
+            NotificationRecipient.active == True,  # noqa: E712
+        )
+    )
+    recipients = list(recipients_result.scalars().all())
+
+    if not recipients:
+        return
+
+    provider = UazAPIProvider()
+    for r in recipients:
+        try:
+            content = (
+                r.message_template
+                .replace("{patient_name}", patient.full_name or "")
+                .replace("{patient_phone}", patient.phone or "")
+                .replace("{procedure_name}", procedure_name)
+            )
+            await provider.send_message(r.phone, content, message_type="text")
+            logger.info(f"Notified recipient {r.name} ({r.phone}) about lead {patient.full_name}")
+        except Exception as e:
+            logger.error(f"Failed to notify {r.name}: {e}")
 
 
 # ---- Message log listing (authenticated) ----

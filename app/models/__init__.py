@@ -9,3 +9,4 @@ from app.models.automation_rule import AutomationRule  # noqa: F401
 from app.models.scheduled_message import ScheduledMessage  # noqa: F401
 from app.models.message_log import MessageLog  # noqa: F401
 from app.models.patient_response import PatientResponse  # noqa: F401
+from app.models.notification_recipient import NotificationRecipient  # noqa: F401
