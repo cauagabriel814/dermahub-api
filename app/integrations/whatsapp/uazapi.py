@@ -213,6 +213,29 @@ class UazAPIProvider:
     async def get_status(self, message_id: str) -> DeliveryStatus:
         return DeliveryStatus(message_id=message_id, status="unknown")
 
+    async def get_instance_status(self) -> dict:
+        """Returns the WhatsApp instance connection state from UazAPI.
+
+        UazAPI exposes /instance/status which typically returns:
+          {"instance": {..., "status": "connected"|"disconnected"|"connecting", ...}}
+        """
+        url = f"{self.base_url}/instance/status"
+        async with httpx.AsyncClient(timeout=15) as client:
+            resp = await client.get(url, headers=self._headers())
+            resp.raise_for_status()
+            return resp.json()
+
+    async def get_qrcode(self) -> dict:
+        """Triggers a new QR code on the UazAPI instance.
+
+        UazAPI: POST /instance/connect returns { qrcode: "data:image/png;base64,...", ... }
+        """
+        url = f"{self.base_url}/instance/connect"
+        async with httpx.AsyncClient(timeout=30) as client:
+            resp = await client.post(url, headers=self._headers(), json={})
+            resp.raise_for_status()
+            return resp.json()
+
     async def handle_webhook(self, payload: dict) -> WebhookEvent:
         event_type = payload.get("event", "unknown")
         msg_id = (

@@ -60,3 +60,15 @@ async def update_procedure_record(
     if not record:
         raise HTTPException(status_code=404, detail="Record not found")
     return await service.update_procedure_record(session, record, body)
+
+
+@router.delete("/{record_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_procedure_record(
+    record_id: uuid.UUID,
+    session: AsyncSession = Depends(get_async_session),
+    current_user: User = Depends(get_current_user),
+):
+    record = await service.get_procedure_record(session, current_user.clinic_id, record_id)
+    if not record:
+        raise HTTPException(status_code=404, detail="Record not found")
+    await service.delete_procedure_record(session, record)

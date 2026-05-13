@@ -148,8 +148,71 @@ async def get_procedure_record(
 async def update_procedure_record(
     session: AsyncSession, record: ProcedureRecord, data: ProcedureRecordUpdate
 ) -> ProcedureRecord:
-    for k, v in data.model_dump(exclude_none=True).items():
+    old_date = record.procedure_date
+    payload = data.model_dump(exclude_none=True)
+    for k, v in payload.items():
         setattr(record, k, v)
+
+    new_date = record.procedure_date
+    # If date changed, reschedule pending messages tied to this record.
+    # Already-sent/delivered/failed/cancelled messages stay as-is (history).
+    if "procedure_date" in payload and old_date != new_date:
+        sm_result = await session.execute(
+            select(ScheduledMessage)
+            .where(
+                ScheduledMessage.procedure_record_id == record.id,
+                ScheduledMessage.status == MessageStatus.pending,
+            )
+        )
+        pending = list(sm_result.scalars().all())
+        for sm in pending:
+            rule_result = await session.execute(
+                select(AutomationRule).where(AutomationRule.id == sm.automation_rule_id)
+            )
+            rule = rule_result.scalar_one_or_none()
+            if not rule:
+                continue
+            trigger_date = new_date + timedelta(days=rule.trigger_offset_days)
+            sm.scheduled_for = datetime(
+                trigger_date.year, trigger_date.month, trigger_date.day,
+                9, 0, 0, tzinfo=timezone.utc,
+            )
+
     await session.commit()
     await session.refresh(record)
     return record
+
+
+async def delete_procedure_record(
+    session: AsyncSession, record: ProcedureRecord
+) -> None:
+    """Delete a procedure record.
+
+    - Pending scheduled messages are deleted (would never be sent anyway).
+    - For sent/delivered scheduled messages, we detach message_logs (set
+      scheduled_message_id = NULL) so logs survive, then delete the
+      scheduled_messages, then the record itself.
+    """
+    from sqlalchemy import delete as sql_delete, update as sql_update
+    from app.models.message_log import MessageLog
+
+    # Get all scheduled messages for this record
+    sm_result = await session.execute(
+        select(ScheduledMessage.id).where(ScheduledMessage.procedure_record_id == record.id)
+    )
+    sm_ids = [r[0] for r in sm_result.all()]
+
+    if sm_ids:
+        # Preserve message_logs history by detaching them
+        await session.execute(
+            sql_update(MessageLog)
+            .where(MessageLog.scheduled_message_id.in_(sm_ids))
+            .values(scheduled_message_id=None)
+        )
+        # Now delete the scheduled_messages
+        await session.execute(
+            sql_delete(ScheduledMessage).where(ScheduledMessage.id.in_(sm_ids))
+        )
+
+    await session.delete(record)
+    await session.commit()
